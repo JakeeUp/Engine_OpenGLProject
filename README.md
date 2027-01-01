@@ -1,24 +1,12 @@
-<div align="center">
+# OpenGL Rendering Engine
 
-# ANGD 6372 GL
+A 3D renderer I wrote in C++ and OpenGL without a game engine. It has up to 8 lights, a chrome sphere with live reflections, scenes defined in Lua, and an editor for changing everything while it runs.
 
-**A real-time 3D rendering engine built with modern OpenGL, featuring dynamic lighting, cubemap reflections, Lua-driven scene scripting, and a Maya-style viewport.**
-
-![C++17](https://img.shields.io/badge/C%2B%2B-17-blue?logo=cplusplus)
-![OpenGL](https://img.shields.io/badge/OpenGL-4.1-green?logo=opengl)
-![SDL3](https://img.shields.io/badge/SDL-3.4-orange?logo=sdl)
-![Lua](https://img.shields.io/badge/Lua-5.4-purple?logo=lua)
-![Platform](https://img.shields.io/badge/Platform-Windows-lightgrey?logo=windows)
-
-[Features](#features) · [Getting Started](#getting-started) · [Controls](#controls) · [Tech Stack](#tech-stack) · [Architecture](#architecture)
-
-</div>
-
----
+![Reflection Sphere](Images/Reflection.gif)
 
 ## Overview
 
-ANGD 6372 GL is a from-scratch OpenGL rendering engine that loads arbitrary 3D scenes defined entirely through Lua scripts. It supports multi-light Blinn-Phong shading, real-time cubemap environment reflections, and ships with a full ImGui editor for tweaking every parameter live. The viewport uses Maya-style camera controls for intuitive scene navigation.
+The engine loads 3D scenes described in Lua scripts, so I can change a scene without rebuilding. It supports up to 8 lights with per-pixel diffuse shading, a reflective sphere that re-renders the scene into a cubemap every frame, and an ImGui panel for tweaking values while it runs. The camera controls copy Maya's.
 
 ![Editor Overview](Images/editor_overview.png)
 
@@ -34,19 +22,17 @@ Up to 8 simultaneous lights with full control over position, color, intensity, a
 
 ### Real-Time Cubemap Reflections
 
-A metallic reflection sphere captures the entire scene into a 256x256 cubemap each frame, then renders it with Fresnel-based chrome shading and tight Blinn-Phong specular highlights. Reflectivity, position, and scale are adjustable in real-time.
-
-![Reflection Sphere](Images/Reflection.gif)
+A metallic reflection sphere captures the entire scene into a 256x256 cubemap each frame, then renders it with Fresnel-based chrome shading and sharp Blinn-Phong highlights. The highlights are only on this sphere; the rest of the scene is diffuse. Reflectivity, position, and scale are adjustable in real-time.
 
 ### Maya-Style Viewport Controls
 
-Industry-standard camera controls — Alt+LMB orbit, RMB+WASD fly, MMB pan, scroll wheel zoom. Select objects and manipulate them with RGB-colored translate gizmo arrows, just like a DCC tool.
+The camera works like Maya: Alt+LMB to orbit, RMB+WASD to fly, MMB to pan, and the scroll wheel to zoom. You can select an object and drag it with the translate gizmo.
 
 ![Camera & Gizmo Controls](Images/Cam&Gizmos.gif)
 
 ### Lua Scene Scripting
 
-Scenes, meshes, textures, and lighting setups are defined in plain Lua files — no recompilation needed. Swap models, reposition lights, or build entirely new scenes by editing two config files.
+Scenes, meshes, textures, and lights are defined in plain Lua files, so changing them doesn't need a recompile. Everything lives in two files: `config.lua` and `scene.lua`.
 
 ```lua
 scene = {
@@ -75,7 +61,7 @@ scene = {
 
 ### Live ImGui Editor
 
-Full scene inspector panel with collapsible sections for shader controls, per-light editing, mesh instance transforms, reflection sphere tuning, and camera parameters. Every change is reflected immediately.
+An inspector panel with sections for shader settings, each light, mesh transforms, the reflection sphere, and the camera. Changes show up right away.
 
 ![ImGui Editor](Images/imgui_editor.png)
 
@@ -97,34 +83,29 @@ Full scene inspector panel with collapsible sections for shader controls, per-li
 
 ---
 
-## Architecture
+## How a frame is drawn
 
-```
-┌─────────────────────────────────────────────────────────┐
-│                      SDL3 Window                        │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  │
-│  │  Input Layer  │  │  ImGui Layer │  │  GL Context  │  │
-│  │  Maya Camera  │  │  Scene Panel │  │  OpenGL 4.1  │  │
-│  │  Gizmo Pick   │  │  Light Edit  │  │              │  │
-│  └──────┬───────┘  └──────┬───────┘  └──────┬───────┘  │
-│         │                 │                  │          │
-│  ┌──────┴─────────────────┴──────────────────┴───────┐  │
-│  │                  Render Pipeline                   │  │
-│  │                                                    │  │
-│  │  1. Cubemap Pass  ──▶  Render scene × 6 faces     │  │
-│  │  2. Main Pass     ──▶  Scene objects + lighting    │  │
-│  │  3. Reflection    ──▶  Chrome sphere + Fresnel     │  │
-│  │  4. Overlays      ──▶  Gizmos + grid + ImGui      │  │
-│  └────────────────────────────────────────────────────┘  │
-│                           │                              │
-│  ┌────────────────────────┴───────────────────────────┐  │
-│  │                   Data Layer                       │  │
-│  │  Lua Scripts ──▶ Scene Graph ──▶ Mesh Instances    │  │
-│  │  config.lua       Lights[8]      Transforms        │  │
-│  │  scene.lua        Ambient        Visibility        │  │
-│  └────────────────────────────────────────────────────┘  │
-└─────────────────────────────────────────────────────────┘
-```
+1. **Cubemap pass:** render the scene six times from the reflection sphere's position into a 256x256 cubemap.
+2. **Main pass:** draw the scene with diffuse lighting from up to 8 lights.
+3. **Reflection pass:** draw the chrome sphere, sampling the cubemap with Fresnel.
+4. **Overlays:** light gizmos, the translate gizmo, and the ImGui panel.
+
+Scene data comes from `config.lua` and `scene.lua`, loaded through Sol2.
+
+GPU time for the scene passes is measured with `GL_TIME_ELAPSED` timer queries and shown in the window title, along with draw call and triangle counts.
+
+### Performance
+
+Measured on my own PC at 2560x1440 on September 4, 2026:
+
+| Triangles per frame | GPU time |
+|---|---|
+| 17.5M | 1.5 ms |
+| 51.8M | 3.0 ms |
+| 103M | 8.1 ms |
+| 205.9M | 14.1 ms |
+
+In the largest test, about 29M of those triangles are in the main view. The rest are the six reflection passes.
 
 ---
 
@@ -139,18 +120,15 @@ Full scene inspector panel with collapsible sections for shader controls, per-li
 
 1. **Clone the repository**
    ```bash
-   git clone https://github.com/JakeeUp/angd-6372-gl.git
-   cd angd-6372-gl
+   git clone https://github.com/JakeeUp/Engine_OpenGLProject.git
+   cd Engine_OpenGLProject/angd-6372-gl
    ```
 
-2. **Open the solution**
-   ```
-   angd-6372-gl.sln
-   ```
+2. **Open the solution:** `angd-6372-gl.sln`
 
 3. **Set configuration** to `Debug | x64`
 
-4. **Build and run** — prebuilt x64 import libraries and DLLs for SDL3 3.4.2, GLEW 2.3.1, Assimp 6.0.4 (vc143), and Lua 5.4.8 are committed in `lib/x64/`, and their headers are in `include/`. The post-build step copies the DLLs next to the executable automatically. No extra setup is required.
+4. **Build and run.** Prebuilt x64 import libraries and DLLs for SDL3 3.4.2, GLEW 2.3.1, Assimp 6.0.4 (vc143), and Lua 5.4.8 are committed in `lib/x64/`, and their headers are in `include/`. The post-build step copies the DLLs next to the executable automatically. No extra setup is required.
 
 ### Adding Your Own Models
 
@@ -196,7 +174,7 @@ And instance it in `scene.lua`:
 ## Project Structure
 
 ```
-angd-6372-gl/
+Engine_OpenGLProject/angd-6372-gl/
 ├── angd-6372-gl.sln
 ├── angd-6372-gl/
 │   ├── main.cpp                  # Application entry, rendering, UI, camera
@@ -206,7 +184,7 @@ angd-6372-gl/
 │   ├── assets/
 │   │   ├── shaders/
 │   │   │   ├── basicVert.glsl    # Vertex shader (transforms + normals)
-│   │   │   ├── basicFrag.glsl    # Fragment shader (multi-light Blinn-Phong)
+│   │   │   ├── basicFrag.glsl    # Fragment shader (multi-light diffuse)
 │   │   │   └── reflectionFrag.glsl # Cubemap reflection + Fresnel + chrome
 │   │   ├── Scripts/
 │   │   │   ├── config.lua        # Mesh & texture paths, window settings
@@ -234,12 +212,8 @@ The default scene ships with a 5-point studio lighting rig:
 | Bounce | Subtle warm from below | Warm yellow | 0.5 |
 | Accent | Dramatic side color | Magenta | 0.8 |
 
-Three additional lights are pre-configured but disabled — enable them from the UI for different moods.
+Three more lights are set up but turned off. You can turn them on from the UI.
 
 ---
 
-<div align="center">
-
-Built for ANGD 6372
-
-</div>
+Started as my project for ANGD 6372 at the University of the Incarnate Word.
